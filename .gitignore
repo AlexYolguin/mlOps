@@ -1,0 +1,44 @@
+# Credentials and local settings
+.env
+.env.*
+!.env.example
+!.env.*.example
+secretkeys.py
+**/secretkeys.py
+.aws/
+secrets/
+*.pem
+*.key
+
+# Python / Jupyter
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# Local data and generated artifacts
+source_materials/
+data/
+artifacts/
+models/
+outputs/
+mlruns/
+mlartifacts/
+*.pkl
+*.pickle
+*.joblib
+*.log
+logs/
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

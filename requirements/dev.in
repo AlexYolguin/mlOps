@@ -1,0 +1,5 @@
+# Keep runtime versions fixed while resolving local notebook tools.
+-r runtime.txt
+ipykernel
+jupyterlab
+matplotlib
