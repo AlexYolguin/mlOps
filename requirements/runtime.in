@@ -1,0 +1,7 @@
+# Direct runtime dependencies. Resolved versions are in runtime.txt.
+boto3
+pandas
+scikit-learn
+fastapi
+uvicorn
+python-dotenv

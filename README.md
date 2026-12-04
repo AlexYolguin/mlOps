@@ -1,1 +1,96 @@
-# mlOps
+# MLOps: учебный ML-проект
+
+ДЗ1: данные из S3 → обучение sklearn Pipeline → `model.pkl` → Docker Batch → FastAPI и Docker Compose. ДЗ2 продолжит этот же репозиторий.
+
+Сейчас подготовлен этап `feature/setup`: Python-окружение, зависимости, конфигурация и проверка чтения S3. Ноутбуки обучения, модель, API, Dockerfile и Compose ещё не реализованы.
+
+## Структура
+
+```text
+requirements/
+  runtime.in      # прямые зависимости приложения
+  runtime.txt     # зафиксированные runtime-версии и их зависимости
+  dev.in          # инструменты ноутбуков поверх runtime
+  dev.txt         # зафиксированное полное окружение разработки
+scripts/
+  check_data.py   # read-only проверка S3 и схемы первых строк
+docs/
+  data_access.md  # результат проверки и ограничения выводов
+  data_split.md   # подтверждённые снимки и роли train/validation/test
+.env.example     # имена настроек, без ключей
+.python-version  # Python 3.12
+.gitignore
+.dockerignore
+```
+
+## Локальная настройка
+
+Работать из корня этого Git-репозитория. Проверено на Python **3.12.3**, macOS arm64. Выбор Python 3.12 — решение проекта, а не требование курса.
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements/dev.txt
+python -m pip check
+```
+
+Для среды без Jupyter устанавливать `requirements/runtime.txt`. Оба `.txt` содержат точные версии; `dev.txt` включает также runtime. `.in` описывают прямые зависимости и используются для осознанного обновления версий.
+
+Фиксация получена на macOS; `dev.txt` содержит платформенные зависимости локальных notebook-инструментов. Проверка runtime в Linux-образах будет выполнена на этапе Docker. Наличие `.txt` пока не означает проверенную переносимость контейнеров.
+
+При обновлении зависимостей используем отдельные чистые окружения: сначала runtime, затем dev поверх выбранных runtime-версий. Не создавать runtime-файл через `pip freeze` из окружения с Jupyter. Изменения `.in`/`.txt` проверять совместно через diff и `pip check` в отдельной рабочей ветке.
+
+## Настройки S3
+
+Создать локальный `.env` по `.env.example`, если файла ещё нет, и заполнить credentials. Существующий `.env` не перезаписывать. Значения можно также передать через окружение процесса; они имеют приоритет над `.env`.
+
+| Переменная | Назначение |
+| --- | --- |
+| `AWS_ACCESS_KEY_ID` | Идентификатор ключа доступа |
+| `AWS_SECRET_ACCESS_KEY` | Секретная часть ключа |
+| `AWS_DEFAULT_REGION` | Регион; для выданного доступа используется `ru-central1` |
+| `S3_ENDPOINT_URL` | Endpoint: `https://storage.yandexcloud.net` |
+| `S3_BUCKET` | `mlops26-course-bucket` |
+| `S3_KEY` | `prepared/listings.csv` |
+
+`.env`, ключи, `.venv`, данные и generated model исключены из Git и Docker build context. `.env.example` содержит только имена и несекретные параметры. `secretkeys.py` из исходников курса не является зависимостью кода проекта.
+
+Проверка доступа и схемы:
+
+```bash
+python scripts/check_data.py --rows 1000
+```
+
+Скрипт делает `head_object` и `get_object` через boto3, читает первые N строк и закрывает клиент/поток. В stdout выводит JSON с размером объекта, схемой и sample-агрегатами. Строки данных и credentials не печатаются, CSV на диск не сохраняется. Буферизация чтения может получить больше байтов, чем требуется для N строк. При ошибке код завершения ненулевой; для S3 выводится код/тип ошибки без полного текста ответа.
+
+Результат первой успешной проверки — [docs/data_access.md](docs/data_access.md). Это предварительная схема, а не окончательное исследование датасета.
+
+Позже отдельно проверен полный CSV: 20 151 строка, март/июнь/сентябрь 2026. Роли train/validation/test определяем по датам из лекции 1; counts до очистки и нюансы ID — в [docs/data_split.md](docs/data_split.md). Скрипт `check_data.py` по-прежнему выводит только sample-отчёт.
+
+## Jupyter
+
+Зарегистрировать ядро внутри `.venv` и запускать Jupyter из активированного окружения:
+
+```bash
+python -m ipykernel install --prefix .venv --name mlops-course --display-name "MLOps (Python 3.12)"
+python -m jupyterlab
+```
+
+В ноутбуке выбрать `MLOps (Python 3.12)`. Проверять, что `sys.executable` указывает на проектную `.venv`.
+
+## Процесс разработки
+
+Все рабочие ветки — `feature/<этап>`, включая настройку и документацию. Этапы идут от актуального `main` через проверку diff, commit, PR и merge. Первый этап — `feature/setup`; локальные изменения сами по себе не подтверждают PR или сдачу.
+
+Следующий этап после подготовки и интеграции setup — полное исследование `listings.csv`: пропуски/дубликаты, временные снимки, идентификаторы, target, split и метрики. Затем оба notebook, общий Pipeline, batch и API.
+
+Docker CLI/Compose установлены, но Engine в текущей рабочей среде пока недоступен. Команды запуска контейнеров будут добавлены после реализации и проверки соответствующего этапа. Для сдачи ДЗ1 нужны два Dockerfile, общий volume, зависимость API от успешного завершения train и проверенный `POST /predict`.
+
+## Технические справочники
+
+Условия и баллы определяет PDF курса `MLOps_Проект.pdf`, с. 1–2. Следующие ссылки уточняют использование библиотек и не добавляют требований к ДЗ:
+
+- [boto3: настройка и credentials](https://boto3.amazonaws.com/v1/documentation/api/latest/guide/quickstart.html)
+- [boto3: get_object](https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3/client/get_object.html)
+- [pandas.read_csv](https://pandas.pydata.org/docs/reference/api/pandas.read_csv.html)
+- [scikit-learn: установка в изолированное окружение](https://scikit-learn.org/stable/install.html)
