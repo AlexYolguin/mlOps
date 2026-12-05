@@ -1,5 +1,6 @@
 # Direct runtime dependencies. Resolved versions are in runtime.txt.
 boto3
+numpy
 pandas
 scikit-learn
 fastapi
