@@ -1,0 +1,13 @@
+services:
+  train:
+    build:
+      context: .
+      dockerfile: Dockerfile.train
+    env_file:
+      - .env
+    volumes:
+      - model-data:/app/models
+    restart: "no"
+
+volumes:
+  model-data:
