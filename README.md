@@ -2,7 +2,7 @@
 
 Прогнозируем `price` жилья Airbnb London в GBP по характеристикам объявления. Это регрессия, соответствующая лекции 1 и разрешённая пунктом 2 ДЗ1. Wine из семинаров используется как образец процесса, данные проекта читаются из выданного S3.
 
-ДЗ1 проходит этапы S3 → подготовка данных → обучение → воспроизводимый Pipeline → `model.pkl` → Docker Batch → FastAPI/Compose. Первый notebook исследует данные и обучает медианный baseline и фиксированный Ridge. Второй notebook показывает сохранение и загрузку полного Pipeline. Batch-скрипт выполняет тот же процесс из Python, а сервис `train` запускает его в Docker. Следующий этап — API с отдельным Dockerfile. ДЗ2 продолжит этот же репозиторий.
+ДЗ1 проходит этапы S3 → подготовка данных → обучение → воспроизводимый Pipeline → `model.pkl` → Docker Batch → FastAPI/Compose. Первый notebook исследует данные и обучает медианный baseline и фиксированный Ridge. Второй notebook показывает сохранение и загрузку полного Pipeline. Batch-скрипт выполняет тот же процесс из Python, а сервис `train` запускает его в Docker. Пункты 1–4 интегрированы в `main`; пункт 5, API с отдельным Dockerfile и общим Compose, реализован и проверен локально, ожидает commit, PR и merge. ДЗ2 продолжит этот же репозиторий.
 
 ## Структура
 
@@ -18,10 +18,12 @@ mlops_project/
   data.py         # S3, валидация, exact dedup, временные выборки
   training.py     # preprocessing, baseline, Ridge и метрики
   train.py        # запуск S3 → обучение → оценка → model.pkl
+  api.py          # загрузка Pipeline при старте и POST /predict
 01_training.ipynb # постановка, EDA, обучение, validation/test
 02_pipeline.ipynb # полный Pipeline, pickle, загрузка и прогноз
 Dockerfile.train # образ batch-обучения
-compose.yaml     # сервис train и постоянный volume модели
+Dockerfile.api   # отдельный образ FastAPI
+compose.yaml     # сервисы train/api и общий volume модели
 models/
   model.pkl       # создаётся notebook или batch-скриптом, исключён из Git
 docs/
@@ -129,7 +131,7 @@ python -m mlops_project.train --model-path models/model.pkl
 Нужны работающий Docker Engine, Docker Compose и заполненная локальная `.env`. Запускать команды из корня репозитория.
 
 ```bash
-docker compose up --build --abort-on-container-exit --exit-code-from train
+docker compose up --build --abort-on-container-exit --exit-code-from train train
 ```
 
 Compose собирает `Dockerfile.train` с Python 3.12 и runtime-зависимостями, передаёт S3-настройки из `.env` при запуске и выполняет `python -m mlops_project.train`. Процесс работает от пользователя `app`. Завершение `train` с кодом `0` означает успешное обучение и сохранение модели.
@@ -141,25 +143,100 @@ docker compose ps -a
 docker compose logs train
 ```
 
-Именованный volume `model-data` подключён в `/app/models`, модель находится в `/app/models/model.pkl` внутри контейнера. Docker хранит этот volume отдельно от локального каталога `models/`. Volume сохраняется после завершения контейнера и предназначен для подключения будущего API к тому же артефакту.
+Именованный volume `model-data` подключён в `/app/models`, модель находится в `/app/models/model.pkl` внутри контейнера. Docker хранит этот volume отдельно от локального каталога `models/`. Volume сохраняется после завершения контейнера; сервис API подключает тот же артефакт с правом только на чтение.
 
 Проверенный запуск завершился с кодом `0`. На 6 621 тестовом объявлении MAE составила около 111,53 GBP, RMSE — 440,81 GBP, R² — 0,115. Модель из volume загружена в отдельном контейнере и выполнила прогноз при заблокированных вызовах обучения и S3.
 
 При повторном запуске нужно заново выполнить обучение:
 
 ```bash
-docker compose up --build --force-recreate --abort-on-container-exit --exit-code-from train
+docker compose up --build --force-recreate --abort-on-container-exit --exit-code-from train train
 ```
 
 Остановить и убрать контейнеры можно командой `docker compose down`. Именованный volume с моделью сохраняется.
+
+## API и полный запуск Compose
+
+Полный запуск проверен в Linux arm64: Compose завершил `train` с кодом `0`, затем поднял API; запрос из примера ниже вернул HTTP `200`.
+
+Из корня репозитория запустить:
+
+```bash
+docker compose up --build
+```
+
+Compose сначала запускает обучение. Сервис `api` зависит от `train` с `condition: service_completed_successfully` и стартует после завершения обучения с кодом `0`. Отдельный `Dockerfile.api` использует те же runtime-зависимости. API получает `MODEL_PATH=/app/models/model.pkl` и подключает `model-data:/app/models:ro`. При старте он один раз загружает готовый Pipeline, а запросы выполняют только `predict`; повторного обучения и чтения S3 в API нет. S3-переменные передаются только сервису `train`.
+
+API доступен на `http://127.0.0.1:8000`, интерактивная документация Swagger — [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs). Порт Compose опубликован только на `127.0.0.1` этого компьютера.
+
+Для запуска в фоне:
+
+```bash
+docker compose up --build -d
+docker compose ps -a
+docker compose logs train api
+```
+
+В `POST /predict` передаётся один JSON-объект со всеми десятью исходными признаками. Пример запроса из другого терминала:
+
+```bash
+curl --fail-with-body --request POST http://127.0.0.1:8000/predict \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "latitude": 51.5074,
+    "longitude": -0.1278,
+    "accommodates": 2,
+    "bathrooms": 1,
+    "bedrooms": 1,
+    "beds": 1,
+    "minimum_nights": 2,
+    "neighbourhood_cleansed": "Westminster",
+    "property_type": "Entire rental unit",
+    "room_type": "Entire home/apt"
+  }'
+```
+
+Каждый ключ обязателен, но значение может быть `null`: сохранённый imputer заполнит пропуск. Числовые признаки принимают конечные числа, без преобразования строк или boolean. Границы соответствуют проверке обучающих данных: широта от −90 до 90, долгота от −180 до 180, `accommodates` и `minimum_nights` не меньше 1, `bathrooms`, `bedrooms` и `beds` не меньше 0. Категориальные признаки принимают строки; неизвестные категории обрабатывает сохранённый OneHotEncoder. Лишние поля, в том числе `price`, `listing_id` и `snapshot_date`, запрещены.
+
+В ответе JSON с единственным полем `price_gbp` — числовым прогнозом цены в GBP. Ridge может вернуть отрицательный прогноз; API возвращает его без обрезания. Ограничения качества разобраны в первом notebook; доступность HTTP сама по себе не подтверждает качество модели.
+
+Фактический ответ для указанного примера в проверенном Linux-контейнере:
+
+```json
+{"price_gbp": 283.07927987314645}
+```
+
+Это прогноз учебной модели для данного входа и артефакта; конкретное число не является частью контракта для других объявлений.
+
+Шесть допустимых запросов, включая все `null`, неизвестную категорию, дробные ванные, допустимые нули и другой порядок ключей, совпали с прямым `Pipeline.predict` с разницей `0` GBP. Одиннадцать нарушений схемы и ещё пять запросов с неконечными числами или некорректным JSON вернули `422`. Swagger `/docs` и OpenAPI вернули `200`.
+
+API читает полный Pipeline размером 5 855 байт из того же volume в режиме `ro`; загрузка при старте и прогноз без вызовов обучения/S3 проверены отдельным Linux-контейнером. При изолированной проверке отказа `train` с кодом `1` сервис API остался в состоянии `Created` и не стартовал, даже когда в volume уже находилась готовая модель.
+
+Для остановки:
+
+```bash
+docker compose down
+```
+
+Volume сохраняется. Чтобы заново обучить модель и загрузить новый артефакт в API, сначала выполнить `docker compose down` без `-v`, затем `docker compose up --build`. Новый процесс API загрузит модель после успешного нового обучения.
+
+Повторный запуск `docker compose down` без `-v` → `docker compose up --build -d` проверен с сохранённым volume: обучение вновь завершилось с кодом `0`, API стартовал, пример запроса повторно вернул `283.07927987314645` GBP.
+
+## Локальный запуск API
+
+Из корня репозитория в активированном проектном `.venv`, после создания локального `models/model.pkl` вторым notebook или batch-скриптом:
+
+```bash
+python -m uvicorn mlops_project.api:app --host 127.0.0.1 --port 8000
+```
+
+Локальный API использует `models/model.pkl` на компьютере. Модель из именованного Docker volume этим запуском не подключается. Контракт `/predict` и адрес `/docs` совпадают с контейнерным запуском.
 
 ## Процесс разработки
 
 Все рабочие ветки — `feature/<этап>`, включая настройку и документацию. Этапы идут от актуального `main` через проверку diff, commit, PR и merge. Первый этап — `feature/setup`; локальные изменения сами по себе не подтверждают PR или сдачу.
 
-Пункты 1–3 интегрированы через PR #1/#2/#3. Ветка `feature/docker-batch` содержит batch-скрипт, Dockerfile обучения и сервис `train`. После проверки и интеграции этого этапа через PR следует API.
-
-Полный запуск ДЗ1 на следующем этапе дополнит Compose сервисом API, отдельным Dockerfile, зависимостью от успешного завершения `train` и проверенным `POST /predict`.
+Решение включает два notebook, batch-обучение, FastAPI и отдельные Dockerfile для обучения и API. Полный `docker compose up --build`, порядок запуска, `POST /predict` и повторный запуск с сохранённым volume проверены.
 
 ## Технические справочники
 
