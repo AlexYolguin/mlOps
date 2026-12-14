@@ -12,6 +12,8 @@ requirements/
   runtime.txt     # зафиксированные runtime-версии и их зависимости
   dev.in          # инструменты ноутбуков и MLflow поверх runtime
   dev.txt         # зафиксированное полное окружение разработки
+  test.in         # pytest и HTTP-клиент поверх runtime
+  test.txt        # зафиксированные версии для тестов
 scripts/
   check_data.py   # read-only проверка S3 и схемы первых строк
 mlops_project/
@@ -19,6 +21,13 @@ mlops_project/
   training.py     # preprocessing, baseline, Ridge и метрики
   train.py        # запуск S3 → обучение → оценка → model.pkl
   api.py          # загрузка Pipeline при старте и POST /predict
+tests/
+  conftest.py     # синтетические данные и маленький Pipeline
+  test_data.py    # чтение CSV, подготовка и временные выборки
+  test_pipeline.py # преобразования, прогнозы и pickle
+  test_api.py     # POST /predict через TestClient
+  test_train.py   # обучение и сохранение Pipeline на маленьких данных
+pytest.ini       # поиск тестов и импорт пакета проекта
 01_training.ipynb # постановка, EDA, обучение, validation/test
 02_pipeline.ipynb # полный Pipeline, pickle, загрузка и прогноз
 03_mlflow.ipynb   # два эксперимента, параметры, метрики и Pipeline в MLflow
@@ -155,6 +164,28 @@ SQLite — `outputs/mlflow/mlflow.db`, артефакты — `outputs/mlflow/ar
 сохранены в notebook. Новый полный запуск создаёт новую серию. Таблица показывает
 текущие модели, предыдущая история сохраняется. Для выполнения блока сервер,
 UI и Registry не требуются.
+
+## Тестирование
+
+Из корня репозитория в активированном `.venv`:
+
+```bash
+python -m pip install -r requirements/test.txt
+pytest
+```
+
+Тесты проверяют чтение и подготовку данных, временной split, конфликтующие записи
+и неверные значения, обработку пропусков и новых категорий, число прогнозов
+и совпадение после сохранения Pipeline. Отдельный тест запускает batch-функцию
+на четырёх синтетических train-строках и проверяет отчёт и сохранённую модель.
+API проверяется через FastAPI TestClient: успешные прогнозы совпадают с прямым
+`predict`, а неверные запросы возвращают `422`.
+
+Используются восемь синтетических строк, подменённый S3-клиент и временная модель.
+Настоящие credentials, `.env`, S3, Docker и предварительное обучение не нужны.
+Тестовые модели создаются во временных каталогах; `models/model.pkl` не используется.
+`requirements/test.txt` включает pinned runtime и тестовые инструменты; устанавливать
+Jupyter и MLflow для запуска тестов не требуется.
 
 ## Batch-обучение
 
