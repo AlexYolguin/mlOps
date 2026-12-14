@@ -1,0 +1,4 @@
+# Test tools on top of the pinned runtime.
+-r runtime.txt
+pytest
+httpx
