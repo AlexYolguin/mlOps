@@ -7,6 +7,8 @@
 ## Структура
 
 ```text
+.github/workflows/
+  tests.yml       # GitHub Actions: установка зависимостей и pytest
 requirements/
   runtime.in      # прямые зависимости приложения
   runtime.txt     # зафиксированные runtime-версии и их зависимости
@@ -186,6 +188,16 @@ API проверяется через FastAPI TestClient: успешные пр�
 Тестовые модели создаются во временных каталогах; `models/model.pkl` не используется.
 `requirements/test.txt` включает pinned runtime и тестовые инструменты; устанавливать
 Jupyter и MLflow для запуска тестов не требуется.
+
+## GitHub Actions
+
+Workflow [`.github/workflows/tests.yml`](.github/workflows/tests.yml) настроен на
+события `push` и `pull_request`. Один job на Ubuntu 24.04 получает код, настраивает
+Python 3.12, устанавливает `requirements/test.txt`, выполняет `pip check` и `pytest`.
+Используются те же синтетические данные и временные модели, что в локальных тестах.
+
+Статус и логи каждого шага доступны во вкладке
+[Actions](https://github.com/AlexYolguin/mlOps/actions) и в проверках Pull Request.
 
 ## Batch-обучение
 
