@@ -1,6 +1,7 @@
-# Keep runtime versions fixed while resolving local notebook tools.
+# Keep runtime versions fixed while resolving notebook and analysis tools.
 -r runtime.txt
 ipykernel
 jupyterlab
 matplotlib
 mlflow
+streamlit
